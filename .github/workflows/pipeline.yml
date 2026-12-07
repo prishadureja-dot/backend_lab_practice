@@ -1,0 +1,75 @@
+name: backend-pipeline
+
+on:
+  pull_request:
+    branches: [prod]
+  push:
+    branches: [prod]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Lint
+        run: npm run lint
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  deploy:
+    needs: ci
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      RELEASE: /opt/backend/releases/${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: npm run build
+      - name: Write the version file
+        run: echo "${{ github.sha }}" > dist/VERSION
+      - name: Set up the SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+      - name: Copy the build to a new release folder
+        run: |
+          ssh -i ~/.ssh/deploy_key "$SERVER_USER@$SERVER_HOST" "mkdir -p $RELEASE"
+          scp -i ~/.ssh/deploy_key -r dist/* "$SERVER_USER@$SERVER_HOST:$RELEASE/"
+      - name: Switch current and restart the backend
+        run: ssh -i ~/.ssh/deploy_key "$SERVER_USER@$SERVER_HOST" "ln -sfn $RELEASE /opt/backend/current && sudo systemctl restart backend"
+
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+    steps:
+      - name: Wait for the backend to start
+        run: sleep 5
+      - name: Check /health
+        run: curl -fsS "http://$SERVER_HOST/api/health" | grep -q '"status":"ok"'
+      - name: Check /version
+        run: curl -fsS "http://$SERVER_HOST/api/version" | grep -q "${{ github.sha }}"
