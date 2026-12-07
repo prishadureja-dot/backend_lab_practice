@@ -6,7 +6,7 @@ function getResponse(url, version) {
     return { status: 200, body: { version: version } };
   }
   if (url === "/hello") {
-    return { status: 200, body: { message: "Hello from the backend" } };
+    return { status: 200, body: { message: "Hello from the backend", team: "devops-lab" } };
   }
   return { status: 404, body: { error: "not found" } };
 }

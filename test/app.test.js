@@ -13,3 +13,7 @@ test("version returns the version", () => {
 test("unknown address gives 404", () => {
   assert.strictEqual(getResponse("/nope", "x").status, 404);
 });
+
+test("hello includes the team", () => {
+  assert.strictEqual(getResponse("/hello", "x").body.team, "devops-lab");
+});
